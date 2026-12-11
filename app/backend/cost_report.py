@@ -1,4 +1,6 @@
-"""Print last month's AWS cost, grouped by service."""
+"""AWS cost report: last month's spend grouped by service."""
+import argparse
+import json
 from datetime import date
 
 import boto3
@@ -31,15 +33,39 @@ def get_costs_by_service(start, end):
     }
 
 
-def main():
-    start, end = last_month_range()
-    costs = get_costs_by_service(start, end)
-    nonzero = {name: amount for name, amount in costs.items() if amount > 0}
+def summarise(costs):
+    """Drop zero-cost services, sort largest first, and add a total."""
+    services = [
+        {"service": name, "amount": round(amount, 6)}
+        for name, amount in costs.items()
+        if amount > 0
+    ]
+    services.sort(key=lambda item: item["amount"], reverse=True)
+    total = round(sum(item["amount"] for item in services), 6)
+    return {"services": services, "total": total}
 
-    print(f"AWS cost by service: {start} to {end}")
-    for name, amount in sorted(nonzero.items(), key=lambda item: item[1], reverse=True):
-        print(f"{name:<40} ${amount:8.4f}")
-    print(f"{'Total':<40} ${sum(nonzero.values()):8.4f}")
+
+def format_text(start, end, summary):
+    """Turn a summary into the readable table printed in the terminal."""
+    lines = [f"AWS cost by service: {start} to {end}"]
+    for item in summary["services"]:
+        lines.append(f"{item['service']:<40} ${item['amount']:8.4f}")
+    lines.append(f"{'Total':<40} ${summary['total']:8.4f}")
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    args = parser.parse_args()
+
+    start, end = last_month_range()
+    summary = summarise(get_costs_by_service(start, end))
+
+    if args.json:
+        print(json.dumps({"start": start, "end": end, **summary}, indent=2))
+    else:
+        print(format_text(start, end, summary))
 
 
 if __name__ == "__main__":
